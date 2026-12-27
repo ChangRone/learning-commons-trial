@@ -63,6 +63,7 @@ function renderParent(){
  renderList($("notes"),notes,"尚無學習觀察。");
  const results=s.assignments.filter(x=>x.student===selected).slice().reverse().map(x=>{const n=make("article",undefined,"result"), a=assignmentAnswer(s,x.id);n.append(make("h3",x.pack.title),make("p",x.pack.pack_id+" · 版本 "+x.pack.version+" · "+displayTime(x.at),"small"),make("span",a?"已提交 · 本機紀錄":"待練習","tag"),make("p",x.pack.question));if(a)n.append(make("strong","原始答案"),make("p",a.text),make("small",displayTime(a.at)));return n;});
  renderList($("results"),results,"尚未指派教材。");
+ if(window.LCAbilityPanel)LCAbilityPanel.refresh();
 }
 function verifyPreview(){const p=pack(JSON.parse($("pack-json").value));previewed=JSON.stringify(p);const e=$("pack-preview");e.hidden=false;e.replaceChildren(make("h3",p.title),make("p",p.pack_id+" · v"+p.version+" · "+p.kind,"small"),make("p",p.instructions),make("strong","學生題目"),make("p",p.question));$("assign").disabled=false;return p;}
 function loadSample(){const p=samples[$("sample").value];$("pack-json").value=JSON.stringify(p,null,2);verifyPreview();}
@@ -91,6 +92,7 @@ function parentInit(){
  on($("restore"),"click",()=>$("import-file").click());
  on($("import-file"),"change",async()=>{const f=$("import-file").files[0];$("import-file").value="";if(!f)return;if(f.size>2000000)throw Error("備份超過 2 MB");const incoming=validate(JSON.parse(await f.text()));if(!confirm("合併 "+incoming.students.length+" 位虛構學生與 "+incoming.answers.length+" 筆答案？矛盾資料將拒絕。"))return;await mutate(s=>mergeBackup(s,incoming));populate(read());renderParent();notice("已安全合併備份。");});
  loadSample();renderParent();
+ if(window.LCAbilityPanel)LCAbilityPanel.launch({state:read,student:()=>selected,id,prepare:p=>{$("pack-json").value=JSON.stringify(p,null,2);verifyPreview();}});
 }
 function svg(tag,attrs={}){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e;}
 function buoyancy(root){
@@ -128,10 +130,10 @@ function renderStudent(force=false){
  const textarea=make("textarea");textarea.rows=4;textarea.maxLength=2000;textarea.id="answer";textarea.setAttribute("aria-label","你的答案");textarea.placeholder="請寫下你的想法…";textarea.value=s.drafts.find(x=>x.id===a.id)?.text??"";
  const button=make("button","確認學生並提交答案");e.append(textarea,button);
  on(textarea,"input",async()=>{const text=textarea.value;await mutate(state=>{if(assignmentAnswer(state,a.id))return;const d=state.drafts.find(x=>x.id===a.id);if(d)d.text=text;else state.drafts.push({id:a.id,text});});});
- on(button,"click",async()=>{const answer=textarea.value;str(answer,2000);if(!answer.trim())throw Error("請輸入答案");if(!confirm("提交 "+studentName(read(),a.student)+" 的「"+a.pack.title+"」v"+a.pack.version+"？"))return;const result=await mutate(state=>{const existing=assignmentAnswer(state,a.id);if(existing)return false;state.answers.push({id:id(),assignment:a.id,text:answer,at:date()});state.drafts=state.drafts.filter(x=>x.id!==a.id);return true;});renderStudent();notice(result?"已提交本機原始答案。未傳送到雲端。":"已有原始答案，沒有覆寫。");});
+ on(button,"click",async()=>{const answer=textarea.value;str(answer,2000);if(!answer.trim())throw Error("請輸入答案");if(!confirm("提交 "+studentName(read(),a.student)+" 的「"+a.pack.title+"」v"+a.pack.version+"？"))return;const result=await mutate(state=>{const existing=assignmentAnswer(state,a.id);if(existing)return false;const r={id:id(),assignment:a.id,text:answer,at:date()};state.answers.push(r);state.drafts=state.drafts.filter(x=>x.id!==a.id);return r;});let contextSaved=true;if(result&&window.LCAbilityModel&&LCAbilityModel.isRecheck(a.pack)){try{const mk=LCAbilityModel.assessmentMark(a,result),k=LCAbilityModel.assessmentLogKey();if(!navigator.locks?.request)throw Error("no lock");await navigator.locks.request(k,{mode:"exclusive"},()=>{const v=JSON.parse(localStorage.getItem(k)||"[]");if(!Array.isArray(v)||v.length>=2000)throw Error("log");v.push(mk);localStorage.setItem(k,JSON.stringify(v));});}catch(_){contextSaved=false;}}renderStudent();notice(result?(contextSaved?"已提交本機原始答案。未傳送到雲端。":"原始答案已保存，但作答情境未記錄；獨立性未知。"):"已有原始答案，沒有覆寫。",contextSaved);});
  }
  }
- const hist=s.assignments.filter(x=>x.student===selected&&assignmentAnswer(s,x.id)).slice().reverse().map(x=>{const box=make("div",undefined,"result"),r=assignmentAnswer(s,x.id);box.append(make("h3",x.pack.title+" · v"+x.pack.version),make("p",r.text),make("small",displayTime(r.at)));return box;});renderList($("history"),hist,"尚無已提交的練習。");
+ const hist=s.assignments.filter(x=>x.student===selected&&assignmentAnswer(s,x.id)).slice().reverse().map(x=>{const box=make("div",undefined,"result"),r=assignmentAnswer(s,x.id);box.append(make("h3",x.pack.title+" · v"+x.pack.version),make("p",r.text),make("small",displayTime(r.at)));return box;});const hideHistory=a&&window.LCAbilityModel&&LCAbilityModel.isRecheck(a.pack);if(hideHistory){$("history").replaceChildren(make("p","本題頁面的歷史區已隱藏。其他查閱或提示未技術封鎖，仍需家長觀察確認。","quiet"));}else renderList($("history"),hist,"尚無已提交的練習。");
 }
 function start(){
  const s=read();if(localStorage.getItem(KEY)===null)save(s);populate(s,localStorage.getItem(PREF));
